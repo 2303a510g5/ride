@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Ride Hailing Patterns Demo (Observer, Strategy, Command)</title>
+  <style>
+    body { font-family: Inter, system-ui, sans-serif; padding: 20px; background:#f7fafc; color:#111827 }
+    .container { display:grid; grid-template-columns: 360px 1fr; gap:20px }
+    .card { background:white; padding:16px; border-radius:12px; box-shadow:0 6px 18px rgba(20,20,40,0.06) }
+    h2 { margin:0 0 8px }
+    button { padding:8px 12px; border-radius:8px; border:1px solid #e2e8f0; background:#fff; cursor:pointer }
+    .logs { height:420px; overflow:auto; background:#0f172a; color:#d1fae5; padding:12px; border-radius:8px; font-family:monospace; font-size:13px }
+    .row { display:flex; gap:8px; margin-bottom:8px }
+    label { display:block; font-size:13px; margin-bottom:4px }
+    input, select { padding:8px; border-radius:8px; border:1px solid #e2e8f0; width:100% }
+    .small { font-size:13px }
+    .pill { display:inline-block; padding:6px 10px; border-radius:999px; background:#eef2ff; color:#3730a3 }
+  </style>
+</head>
+<body>
+  <h1>Ride-hailing Design Patterns Demo</h1>
+  <p class="small">Implements <strong>Observer</strong> (notifications), <strong>Strategy</strong> (fare calculation), and <strong>Command</strong> (ride operations) patterns using OOP in JavaScript. Use the controls to simulate ride flows.</p>
+
+  <div class="container">
+    <div class="card">
+      <h2>Controls</h2>
+      <div class="row">
+        <div style="flex:1">
+          <label>Rider name</label>
+          <input id="riderName" value="Alice" />
+        </div>
+      </div>
+
+      <div class="row">
+        <div style="flex:1">
+          <label>Driver name</label>
+          <input id="driverName" value="Bob" />
+        </div>
+      </div>
+
+      <div class="row">
+        <div style="flex:1">
+          <label>Distance (km)</label>
+          <input id="distance" type="number" value="8" />
+        </div>
+        <div style="flex:1">
+          <label>Time (min)</label>
+          <input id="time" type="number" value="18" />
+        </div>
+      </div>
+
+      <div class="row">
+        <div style="flex:1">
+          <label>Fare strategy</label>
+          <select id="fareStrategy">
+            <option value="normal">Normal</option>
+            <option value="surge">Surge</option>
+            <option value="discount">Discounted</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="row">
+        <button id="createRider">Create Rider & Driver</button>
+        <button id="bookRide">Book Ride</button>
+      </div>
+
+      <div class="row">
+        <button id="driverAccept">Driver Accept</button>
+        <button id="driverCancel">Driver Cancel</button>
+      </div>
+
+      <div class="row">
+        <button id="cancelRide">Cancel Ride (by Rider)</button>
+        <button id="rateRide">Rate Ride</button>
+      </div>
+
+      <hr />
+      <div class="small">
+        <p><span class="pill">Observer</span> Riders are notified immediately when driver accepts or cancels.</p>
+        <p><span class="pill">Strategy</span> Switch fare calculation without touching ride logic.</p>
+        <p><span class="pill">Command</span> Encapsulate operations like book/cancel/rate so they can be queued, logged or undone later.</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Simulation & Logs</h2>
+      <div style="display:flex; gap:8px; margin-bottom:8px">
+        <div style="flex:1">
+          <label>Active Riders</label>
+          <div id="riderList" class="small"></div>
+        </div>
+        <div style="flex:1">
+          <label>Active Drivers</label>
+          <div id="driverList" class="small"></div>
+        </div>
+      </div>
+      <div class="logs" id="logs"></div>
+    </div>
+  </div>
+
+  <script>
+    /*******************************************
+     * Simple OOP + Behavioral Patterns Demo
+     *******************************************/
+
+    // Utility logger
+    const logsEl = document.getElementById('logs');
+    function log(...args) { const s = args.join(' '); logsEl.innerText = s + '\n' + logsEl.innerText }
+
+    /***************
+     * Observer Pattern
+     * Subject (Ride) + Observers (Rider)
+     ***************/
+    class Subject {
+      constructor() { this.observers = new Set() }
+      subscribe(o) { this.observers.add(o) }
+      unsubscribe(o) { this.observers.delete(o) }
+      notify(event, payload) { this.observers.forEach(o => o.update(event, payload)) }
+    }
+
+    class RiderObserver {
+      constructor(rider) { this.rider = rider }
+      update(event, payload) {
+        // Riders get notified when driver accepts/cancels
+        this.rider.receiveNotification(event, payload)
+      }
+    }
+
+    /***************
+     * Strategy Pattern
+     ***************/
+    class FareStrategy {
+      calculate(distanceKm, timeMin) { throw new Error('implement') }
+    }
+    class NormalFare extends FareStrategy {
+      calculate(d, t) { return (40 + d * 10 + t * 0.5).toFixed(2) }
+    }
+    class SurgeFare extends FareStrategy {
+      constructor(multiplier=1.5){ super(); this.multiplier = multiplier }
+      calculate(d,t) { const base = (40 + d*10 + t*0.5); return (base * this.multiplier).toFixed(2) }
+    }
+    class DiscountedFare extends FareStrategy {
+      constructor(discountPercent=20){ super(); this.discountPercent = discountPercent }
+      calculate(d,t) { const base = (40 + d*10 + t*0.5); return (base * (1 - this.discountPercent/100)).toFixed(2) }
+    }
+
+    /***************
+     * Command Pattern
+     ***************/
+    class Command {
+      execute() { throw new Error('execute') }
+    }
+
+    class BookRideCommand extends Command {
+      constructor(service, rider, driver, rideOptions) { super(); this.service = service; this.rider = rider; this.driver = driver; this.rideOptions = rideOptions }
+      execute() { return this.service.bookRide(this.rider, this.driver, this.rideOptions) }
+    }
+
+    class CancelRideCommand extends Command {
+      constructor(service, ride) { super(); this.service = service; this.ride = ride }
+      execute() { return this.service.cancelRide(this.ride) }
+    }
+
+    class RateRideCommand extends Command {
+      constructor(service, ride, rating) { super(); this.service = service; this.ride = ride; this.rating = rating }
+      execute() { return this.service.rateRide(this.ride, this.rating) }
+    }
+
+    // Invoker
+    class RideServiceInvoker {
+      constructor() { this.history = [] }
+      run(cmd) { const res = cmd.execute(); this.history.push({cmd, res, time: new Date()}); return res }
+    }
+
+    /***************
+     * Domain Models (OO)
+     ***************/
+    class User { constructor(id, name) { this.id = id; this.name = name } }
+    class Rider extends User {
+      constructor(id,name) { super(id,name); this.notifications = [] }
+      receiveNotification(event, payload) { this.notifications.push({event, payload, time:new Date()}); log(`NOTIFY -> Rider ${this.name}: ${event} ${JSON.stringify(payload)}`) }
+    }
+    class Driver extends User { constructor(id,name) { super(id,name) } }
+
+    class Ride extends Subject {
+      constructor(id, rider, driver, fareStrategy) {
+        super();
+        this.id = id; this.rider = rider; this.driver = driver; this.status = 'REQUESTED'; this.fareStrategy = fareStrategy; this.fare = null;
+      }
+      accept() { this.status = 'ACCEPTED'; this.notify('ACCEPTED', {rideId:this.id, driver:this.driver.name}) }
+      cancel(by='driver') { this.status = 'CANCELLED'; this.notify('CANCELLED', {rideId:this.id, by}) }
+      computeFare(distance, time) { this.fare = this.fareStrategy.calculate(distance, time); return this.fare }
+    }
+
+    /***************
+     * Ride Manager (glues components together)
+     ***************/
+    class RideManager {
+      constructor() { this.rides = new Map(); this.nextId = 1 }
+      createRide(rider, driver, fareStrategy) {
+        const r = new Ride(this.nextId++, rider, driver, fareStrategy);
+        // rider should observe this ride
+        const riderObs = new RiderObserver(rider);
+        r.subscribe(riderObs);
+        this.rides.set(r.id, {ride:r, riderObs});
+        return r
+      }
+      getRide(id){ return this.rides.get(id)?.ride }
+      removeRide(id){ this.rides.delete(id) }
+    }
+
+    /***************
+     * Application wiring for demo
+     ***************/
+    const rideManager = new RideManager();
+    const invoker = new RideServiceInvoker();
+
+    // Service functions used by commands
+    const service = {
+      bookRide(rider, driver, opts){
+        const strategy = opts.strategy;
+        const ride = rideManager.createRide(rider, driver, strategy);
+        log(`BOOK -> Rider ${rider.name} requested ride ${ride.id} with driver ${driver.name}`);
+        return ride;
+      },
+      cancelRide(ride){
+        ride.cancel('rider');
+        log(`CANCEL -> Ride ${ride.id} cancelled by rider`);
+        rideManager.removeRide(ride.id);
+        return true;
+      },
+      rateRide(ride, rating){
+        ride.rating = rating; log(`RATE -> Ride ${ride.id} rated ${rating}/5`); return true;
+      }
+    }
+
+    // Simple store for demo
+    let currentRider = null; let currentDriver = null; let currentRide = null;
+
+    // UI helpers
+    function refreshLists(){
+      document.getElementById('riderList').innerText = currentRider ? `${currentRider.name} (id:${currentRider.id})` : '-';
+      document.getElementById('driverList').innerText = currentDriver ? `${currentDriver.name} (id:${currentDriver.id})` : '-';
+    }
+
+    // wire buttons
+    document.getElementById('createRider').addEventListener('click', ()=>{
+      const rn = document.getElementById('riderName').value || 'Alice';
+      const dn = document.getElementById('driverName').value || 'Bob';
+      currentRider = new Rider(Date.now(), rn);
+      currentDriver = new Driver(Date.now()+1, dn);
+      log(`CREATED -> Rider ${currentRider.name}, Driver ${currentDriver.name}`);
+      refreshLists();
+    })
+
+    document.getElementById('bookRide').addEventListener('click', ()=>{
+      if(!currentRider || !currentDriver){ log('Create rider and driver first'); return }
+      const dist = Number(document.getElementById('distance').value || 0);
+      const time = Number(document.getElementById('time').value || 0);
+      const stratKey = document.getElementById('fareStrategy').value;
+      let strat = new NormalFare();
+      if(stratKey==='surge') strat = new SurgeFare(2.0);
+      if(stratKey==='discount') strat = new DiscountedFare(30);
+
+      const cmd = new BookRideCommand(service, currentRider, currentDriver, {strategy: strat});
+      const ride = invoker.run(cmd);
+      currentRide = ride;
+      const fare = ride.computeFare(dist, time);
+      log(`FARE -> Computed fare ${fare} using ${stratKey} strategy`);
+    })
+
+    document.getElementById('driverAccept').addEventListener('click', ()=>{
+      if(!currentRide){ log('No active ride'); return }
+      currentRide.accept();
+      log(`DRIVER -> ${currentDriver.name} accepted ride ${currentRide.id}`);
+    })
+
+    document.getElementById('driverCancel').addEventListener('click', ()=>{
+      if(!currentRide){ log('No active ride'); return }
+      currentRide.cancel('driver');
+      log(`DRIVER -> ${currentDriver.name} cancelled ride ${currentRide.id}`);
+      rideManager.removeRide(currentRide.id);
+      currentRide = null;
+    })
+
+    document.getElementById('cancelRide').addEventListener('click', ()=>{
+      if(!currentRide){ log('No active ride'); return }
+      const cmd = new CancelRideCommand(service, currentRide);
+      invoker.run(cmd);
+      currentRide = null;
+    })
+
+    document.getElementById('rateRide').addEventListener('click', ()=>{
+      if(!currentRide){ log('No active ride to rate (simulate after acceptance)'); return }
+      const rating = Math.floor(Math.random()*3)+3; // 3-5
+      const cmd = new RateRideCommand(service, currentRide, rating);
+      invoker.run(cmd);
+    })
+
+    // init
+    refreshLists();
+    log('Ready — create rider & driver to start')
+  </script>
+</body>
+</html>
